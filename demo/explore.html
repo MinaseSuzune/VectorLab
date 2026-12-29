@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VectorLab · 找一找最像的手写数字</title>
+<style>
+:root{color-scheme:light dark;--fg:light-dark(#182a31,#e0eee9);--paper:light-dark(#f3f5ef,#111a1d);--surface:light-dark(#fff,#1c292d);--line:light-dark(#d9e0dd,#3e5053);--quiet:light-dark(#50636b,#abc0c6);--mint:light-dark(#006e5f,#65e2c2);--rust:light-dark(#a4360b,#ffae83);--ink:light-dark(#162937,#091619);--tint:color-mix(in srgb,var(--mint) 9%,var(--surface));--warm:color-mix(in srgb,var(--rust) 9%,var(--surface))}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--fg);font:15px/1.6 system-ui,'Microsoft YaHei',sans-serif;font-variant-numeric:tabular-nums}main{max-width:1120px;margin:auto;padding:22px}header,.row,.split,.actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header,.split{justify-content:space-between}header{margin-bottom:18px}b,strong,h1,h2,p{margin:0}h1{font-size:clamp(21px,3vw,29px);letter-spacing:-.03em}h2{font-size:16px}.brand{font:700 13px monospace;letter-spacing:.14em;color:var(--mint)}small,footer,.sub{color:var(--quiet);font-size:13px}button,select{font:inherit;font-size:14px;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:7px 12px;cursor:pointer}button:hover,select:hover{border-color:var(--mint)}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--mint);outline-offset:3px}button[aria-pressed=true],.primary{background:var(--fg);color:var(--surface);border-color:var(--fg)}.layout{display:grid;grid-template-columns:228px minmax(0,1fr);gap:16px}section,aside,details{background:var(--surface);border-radius:18px;padding:20px;border:1px solid var(--line)}aside{display:flex;flex-direction:column;gap:13px}aside .actions{gap:6px}aside button{flex:auto;padding:6px 8px}.pad{width:100%;aspect-ratio:1;display:block;border-radius:12px;background:var(--ink);touch-action:none;cursor:crosshair;image-rendering:pixelated}#sample{width:100%}.label{color:var(--mint);font-weight:700;font-size:13px}.control{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:12px 0}input{min-width:80px;flex:1;accent-color:var(--mint)}output{font-size:22px;font-weight:650;color:var(--mint)}.groups{display:grid;grid-template-columns:repeat(16,minmax(0,1fr));gap:4px}.group{padding:5px 0;border-radius:6px;background:var(--paper);text-align:center;color:var(--quiet);font:13px/1.6 monospace}.group.on{background:var(--mint);color:var(--surface);font-weight:bold}.group.missing{color:var(--rust);background:var(--warm);box-shadow:inset 0 0 0 2px var(--rust)}.group.mark{box-shadow:inset 0 0 0 2px var(--fg)}.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--quiet);margin-top:7px}.legend b{color:var(--mint)}.lost{color:var(--rust)}.score{background:var(--tint);padding:12px 15px;border-radius:11px;margin:15px 0}.score b{font-size:20px}.rail{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px;margin:6px 0 14px}.digit{min-width:0;padding:4px 3px 5px;border-radius:9px;text-align:center;color:var(--quiet);font:12px/1.5 monospace}.digit canvas{display:block;width:100%;aspect-ratio:1;image-rendering:pixelated;border-radius:5px;margin-bottom:4px;background:var(--ink)}.digit.diff{background:var(--warm);border-color:var(--rust);color:var(--rust)}.digit.chosen{outline:2px solid var(--mint);outline-offset:1px}.method{font-size:14px}.method span{font-size:12px;color:var(--quiet)}.note{padding:12px 15px;background:var(--paper);border-radius:10px;font-size:14px}.mini{width:52px;height:52px;border-radius:6px;image-rendering:pixelated;background:var(--ink)}.compare{display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap}.compare p{flex:1;min-width:165px}details{margin-top:14px;padding:12px 18px;font-size:14px}summary{cursor:pointer;font-weight:650}details p{margin-top:10px}footer{padding:12px 0}a{color:var(--mint)}#hint{font-size:13px}#error{color:var(--rust)}[hidden]{display:none!important}
+@media(max-width:900px){.rail{grid-template-columns:repeat(5,minmax(0,1fr))}.groups{grid-template-columns:repeat(8,1fr)}.layout{grid-template-columns:195px minmax(0,1fr)}.digit canvas{max-width:66px;margin:0 auto 4px}}
+@media(max-width:650px){main{padding:12px}.layout{display:block}aside{display:grid;grid-template-columns:minmax(108px,36%) minmax(0,1fr);gap:9px 12px;align-items:center;margin-bottom:12px}aside h2,aside .sub{grid-column:1/-1}.pad{grid-row:2/6;align-self:start}section,aside{padding:14px}.control{gap:6px}.actions{gap:5px}.rail{gap:4px}.digit{font-size:11px}.score b{font-size:17px}button{min-height:40px}.sub{line-height:1.5}}
+</style>
+<main>
+<header><div><div class="brand">VECTORLAB / 01</div><h1>少翻几本相册，会错过谁？</h1></div><button id="reset" class="primary">回到漏检案例</button></header>
+<div id="error" role="alert"></div>
+<div class="layout">
+<aside><h2>想找和它最像的 10 张</h2>
+<canvas class="pad" id="pad" width="8" height="8" aria-label="手写数字画板，可用鼠标或手指作画"></canvas>
+<select id="sample" aria-label="选择查询图片"></select>
+<div class="actions"><button id="prev">上一张</button><button id="next">下一张</button></div>
+<div class="actions"><button id="clear">清空手写</button><button id="erase" aria-pressed="false">橡皮</button></div>
+<p id="hint"></p><p class="sub">一张图有 8 × 8 个小格。把 64 个亮度值排成一行，就是它的向量。这里比的是笔迹，不判断它写的是几。</p>
+</aside>
+<section>
+<div class="split"><h2>把 1,600 张图分成 32 组</h2><span id="source" class="label"></span></div>
+<div class="control"><label for="budget">只翻最近的 <output id="amount">4</output> 组</label><input id="budget" type="range" min="1" max="32" value="4"><button id="one">只查 1 组</button><button id="all">查完 32 组</button></div>
+<div class="groups" id="groups" aria-label="按组中心从近到远排列的组编号"></div>
+<div class="legend"><span>从左到右按相似度排列，数字是组号</span><b>实心：已查</b><span class="lost">橙框：有漏掉的图片</span></div>
+<div class="score split" aria-live="polite"><span>实际看了 <b id="cost"></b> 张</span><span>找回 <b id="matches"></b> / 10 张</span></div>
+<div class="split method"><strong>全部看完 · 标准答案</strong><span>橙色 − 表示漏掉</span></div><div id="truth" class="rail"></div>
+<div class="split method"><strong>只看选中组 · 快速结果</strong><span>橙色 + 表示补位</span></div><div id="approx" class="rail"></div>
+<div class="note"><p id="why" aria-live="polite"></p><div class="compare"><canvas id="selected" class="mini" width="8" height="8"></canvas><p id="detail"></p></div></div>
+</section></div>
+<section class="split" style="margin-top:14px"><div><h2>同样的范围，换成全部 197 张会怎样？</h2><p id="cohort" aria-live="polite"></p></div><button id="hard">看最容易漏的样本</button></section>
+<details><summary>这是真实程序的结果吗？</summary><p>预置的 197 张查询中，全部扫描与探查 1、2、4、8、16、32 组的结果来自 C++ 程序。其他档位和手绘图片由浏览器使用同一份索引重新计算。离线使用，不上传笔迹。</p><p>每组的中心是训练得到的平均笔迹。先按中心的平方距离选组，再找组内最近的 10 张。并列时原始行号较小的排前面。上方计数只含候选图片，不含比较 32 个中心的开销，因此少翻图片不代表耗时等比例下降。</p><p>单张图找回 9/10 是 90%，而整批查询要取 197 张的平均。这里不模拟 C++ 耗时，计时以命令行 bench 为准。</p></details>
+<footer>UCI Optical Recognition of Handwritten Digits · E. Alpaydin &amp; C. Kaynak · <a href="https://doi.org/10.24432/C50P49">数据来源</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · 已移除标签并重新划分 · 索引 <span id="fingerprint"></span></footer>
+</main>
+<script>
+'use strict';
+const data = /*DIGITS*/;
+const $ = id => document.getElementById(id);
+const base = Uint8Array.from(atob(data.base), ch => ch.charCodeAt(0));
+const pixels = id => base.subarray(id * 64, id * 64 + 64);
+const sizes = Array(32).fill(0);
+for (const label of data.labels) sizes[label]++;
+function distance(q, a, offset=0) {
+  let d = 0;
+  for (let i=0; i<64; i++) d += (q[i] - a[offset+i]) ** 2;
+  return d;
+}
+function groupOrder(q) {
+  const d=sizes.map((_,g)=>distance(q,data.centers,g*64));
+  return sizes.map((_,g)=>g).sort((a,b)=>d[a]-d[b] || a-b);
+}
+function rank(q) {
+  const order = groupOrder(q);
+  const position = [];
+  order.forEach((id,i)=>position[id]=i+1);
+  const dist = data.labels.map((_,i)=>distance(q,base,i*64));
+  const ids = data.labels.map((_,i)=>i).sort((a,b)=>dist[a]-dist[b] || a-b);
+  return {order,position,dist,ids};
+}
+function nearestHits(state,p) {
+  const hits = [];
+  for (const id of state.ids) {
+    if (!p || state.position[data.labels[id]] <= p) hits.push(id);
+    if (hits.length === 10) break;
+  }
+  return hits;
+}
+function paint(canvas, values) {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0,0,8,8);
+  for (let i=0;i<64;i++) {
+    ctx.fillStyle=`rgba(199,255,238,${values[i]/16})`;
+    ctx.fillRect(i%8,i>>3,1,1);
+  }
+}
+let q, state, current, picked, pen=false, previous;
+const sample=$('sample');
+data.queries.forEach((_,i)=>sample.add(new Option(`样本 ${i} / 196`,i)));
+sample.add(new Option('自己的笔迹','-1'));
+sample.lastElementChild.disabled=true;
+$('fingerprint').textContent=data.indexHash;
+function choose(i) {
+  current=(i+197)%197;
+  q=data.queries[current].slice();
+  $('erase').setAttribute('aria-pressed','false');
+  refresh();
+}
+function refresh() {
+  sample.value=String(current);
+  state=rank(q);
+  picked=null;
+  paint($('pad'),q);
+  $('hint').textContent=current<0?'直接在方格上涂写，也可选择上方样本。':'可以直接改这张图，或清空后自己画。';
+  render();
+}
+function showDetail(id) {
+  picked=id;
+  document.querySelectorAll('.digit').forEach(b=>b.classList.toggle('chosen',+b.dataset.id===id));
+  const g=data.labels[id], r=state.position[g];
+  Array.from($('groups').children).forEach(el=>el.classList.toggle('mark',+el.textContent===g && r<=+$('budget').value));
+  paint($('selected'),pixels(id));
+  $('detail').textContent=`图 #${id} · 平方距离 ${state.dist[id]} · 在第 ${g} 组，按相似度排第 ${r}。${r>+$('budget').value?'这组没被翻到。':'这组已经查过。'}`;
+}
+function rail(name, hits, other) {
+  const nodes=hits.map(id=>{
+    const b=document.createElement('button'), c=document.createElement('canvas');
+    c.width=c.height=8;
+    const diff=!other.includes(id);
+    b.className='digit'+(diff?' diff':'');
+    b.dataset.id=id;
+    b.setAttribute('aria-label',`查看图片 ${id}`+(diff?(name==='truth'?'，漏掉':'，补位'):''));
+    b.append(c,(diff?(name==='truth'?'−':'+'):'')+id);
+    paint(c,pixels(id));b.onclick=()=>showDetail(id);
+    return b;
+  });
+  $(name).replaceChildren(...nodes);
+}
+// Under a fixed ordering, an exact top-10 member survives iff its group was searched.
+const needs=data.queries.map((q,i)=>{
+  const order=groupOrder(q);
+  return data.refs[0][i].map(id=>order.indexOf(data.labels[id])+1);
+});
+let lastBudget=0;
+function cohort(p) {
+  if(p===lastBudget)return;
+  lastBudget=p;
+  const hits=needs.map(ranks=>ranks.filter(r=>r<=p).length);
+  const min=Math.min(...hits), rate=hits.reduce((a,b)=>a+b,0)/(hits.length*10);
+  $('cohort').textContent=`查 ${p} 组：平均找回 ${(100*rate).toFixed(2)}%，${hits.filter(h=>h===10).length} 张全中，最少找回 ${min}/10。`;
+  $('hard').disabled=min===10;
+  $('hard').textContent=min===10?'全部找齐了':'看最容易漏的样本';
+  $('hard').onclick=()=>{choose(hits.indexOf(min));$('pad').scrollIntoView({block:'nearest'})};
+}
+function render() {
+  const p=+$('budget').value;
+  cohort(p);
+  const fromCpp=current>=0 && Object.hasOwn(data.refs,p);
+  const exact=current>=0?data.refs[0][current]:nearestHits(state,0);
+  const found=fromCpp?data.refs[p][current]:nearestHits(state,p);
+  const missing=exact.filter(id=>!found.includes(id));
+  $('source').textContent=fromCpp?'C++ 实测回放':'本地索引重算';
+  $('amount').textContent=p;
+  $('groups').replaceChildren(...state.order.map((id,i)=>{
+    const node=document.createElement('span');node.textContent=id;
+    node.className='group'+(i<p?' on':'')+(missing.some(k=>data.labels[k]===id)?' missing':'');
+    node.setAttribute('aria-label',`组 ${id}，${sizes[id]} 张，${i<p?'已查':'未查'}`);return node;
+  }));
+  $('cost').textContent=state.order.slice(0,p).reduce((n,g)=>n+sizes[g],0).toLocaleString('en-US');
+  $('matches').textContent=10-missing.length;
+  rail('truth',exact,found);rail('approx',found,exact);
+  const next=Math.max(...exact.map(id=>state.position[data.labels[id]]));
+  $('why').textContent=missing.length?`漏了 ${missing.length} 张。按当前顺序，查到第 ${next} 组就能找全这张图的前十名。`:`这一张全找到了。最少翻前 ${next} 组就够；换一张图，答案可能不同。`;
+  showDetail(picked!==null && (exact.includes(picked)||found.includes(picked))?picked:missing[0]??exact[0]);
+}
+$('budget').oninput=()=>{picked=null;render()};
+$('one').onclick=()=>{$('budget').value=1;$('budget').oninput()};
+$('all').onclick=()=>{$('budget').value=32;$('budget').oninput()};
+$('reset').onclick=()=>{$('budget').value=4;choose(2)};
+$('clear').onclick=()=>{current=-1;q=Array(64).fill(0);$('erase').setAttribute('aria-pressed','false');refresh()};
+$('erase').onclick=()=>{$('erase').setAttribute('aria-pressed',String($('erase').getAttribute('aria-pressed')!=='true'))};
+$('prev').onclick=()=>choose(current<0?196:current-1);
+$('next').onclick=()=>choose(current+1);
+sample.onchange=()=>choose(+sample.value);
+const pad=$('pad');
+function brush(e) {
+  const box=pad.getBoundingClientRect();
+  const at=(v,n)=>Math.max(0,Math.min(7,Math.floor(v*8/n)));
+  const x=at(e.clientX-box.left,box.width), y=at(e.clientY-box.top,box.height);
+  const [a,b]=previous??[x,y];
+  const steps=Math.max(1,Math.abs(a-x),Math.abs(b-y));
+  for(let i=0;i<=steps;i++)q[Math.round(b+(y-b)*i/steps)*8+Math.round(a+(x-a)*i/steps)]=$('erase').getAttribute('aria-pressed')==='true'?0:16;
+  previous=[x,y]; current=-1;refresh();
+}
+pad.onpointerdown=e=>{pen=true;previous=null;pad.setPointerCapture(e.pointerId);brush(e)};
+pad.onpointermove=e=>{if(pen)brush(e)};
+pad.onlostpointercapture=()=>{pen=false;previous=null};
+choose(2);
+</script></html>
