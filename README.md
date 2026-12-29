@@ -1,5 +1,7 @@
 # VectorLab
 
+[![CI](https://github.com/MinaseSuzune/VectorLab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MinaseSuzune/VectorLab/actions/workflows/ci.yml) · [MIT License](LICENSE)
+
 用 C++17 写的向量检索工具，支持精确检索（Flat）和基于倒排索引的近似检索（IVF）。两种方法共用一份索引，可以直接比较同一条查询的搜索范围、耗时和召回率。
 
 [在线演示](https://minasesuzune.github.io/VectorLab/) · [下载离线版](https://github.com/MinaseSuzune/VectorLab/raw/refs/heads/main/VectorLab.html) · [检索源码](src/index.cpp)
@@ -89,3 +91,5 @@ python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --compare-pr
 ## 数据来源
 
 演示使用 E. Alpaydin 和 C. Kaynak 的 [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49)（UCI，1998，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），移除标签并重新划分查询与向量库。SIFT 数据不随仓库分发。
+
+项目代码采用 [MIT 许可](LICENSE)。手写数字数据仍按上面的 CC BY 4.0 许可使用。
