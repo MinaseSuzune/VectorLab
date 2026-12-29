@@ -130,6 +130,9 @@ with tempfile.TemporaryDirectory() as tmp:
         for i, q in enumerate(query_rows):
             ranked = sorted((sum((a-b)**2 for a,b in zip(point,q)), j) for j,point in enumerate(points))
             expected.extend((i, j, distance) for distance,j in ranked[:4])
+        comparison = run('compare-pruning', target, 'probe', 4)
+        assert [(int(r['round']), int(r['prune']), int(r['queries'])) for r in comparison] == [
+            (i + 1, mode, len(query_rows)) for i in range(5) for mode in (i % 2, 1 - i % 2)]
         for probes in (0, 4):
             result = run('search', target, 'probe', 4, probes)
             assert [(int(r['query']), int(r['id']), float(r['squared_distance'])) for r in result] == expected

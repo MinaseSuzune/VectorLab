@@ -89,7 +89,7 @@ Index Index::train(Matrix data, Id count) {
 }
 
 Result Index::search(const Matrix& queries, std::size_t row, Id k, Id probes,
-                     const std::vector<bool>* allowed) const {
+                     const std::vector<bool>* allowed, bool prune) const {
     if (allowed && allowed->size() != size()) throw std::invalid_argument("wrong filter size");
     if (queries.dim != dim() || row >= queries.size() || !k || k > size() || probes > groups())
         throw std::invalid_argument("check query dimension, row, k and probes");
@@ -102,7 +102,7 @@ Result Index::search(const Matrix& queries, std::size_t row, Id k, Id probes,
     auto visit = [&](Id id) {
         if (allowed && !(*allowed)[id]) return;
         ++result.scanned;
-        const auto cutoff = heap.size() == k ? heap.front().first : std::numeric_limits<double>::infinity();
+        const auto cutoff = prune && heap.size() == k ? heap.front().first : std::numeric_limits<double>::infinity();
         Hit hit{distance2(q, base.row(id), dim(), cutoff), id};
         if (heap.size() == k) {
             if (hit >= heap.front()) return;

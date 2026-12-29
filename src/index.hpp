@@ -31,6 +31,6 @@ public:
     std::size_t size() const { return base.size(); }
     Id dim() const { return base.dim; }
     Result search(const Matrix& queries, std::size_t row, Id k, Id probes,
-                  const std::vector<bool>* allowed = nullptr) const;
+                  const std::vector<bool>* allowed = nullptr, bool prune = true) const;
 };
 }

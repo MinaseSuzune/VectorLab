@@ -20,6 +20,29 @@ Id number(std::string_view s) {
     return value;
 }
 
+void compare_pruning(const Index& index, const Matrix& queries, Id k) {
+    std::vector<std::vector<Hit>> exact;
+    for (std::size_t i = 0; i < queries.size(); ++i) {
+        exact.push_back(index.search(queries, i, k, 0, nullptr, false).hits);
+        if (index.search(queries, i, k, 0).hits != exact.back())
+            throw std::logic_error("pruning changed Flat results");
+    }
+    std::cout << "round,prune,queries,mean_us\n" << std::setprecision(12);
+    for (int pass = 0; pass < 5; ++pass) {
+        for (bool prune : {pass % 2 != 0, pass % 2 == 0}) {
+            Clock::duration total{};
+            for (std::size_t i = 0; i < queries.size(); ++i) {
+                const auto start = Clock::now();
+                const auto result = index.search(queries, i, k, 0, nullptr, prune);
+                total += Clock::now() - start;
+                if (result.hits != exact[i]) throw std::logic_error("inconsistent Flat results");
+            }
+            std::cout << pass + 1 << ',' << prune << ',' << queries.size() << ','
+                      << std::chrono::duration<double, std::micro>(total).count() / queries.size() << '\n';
+        }
+    }
+}
+
 void benchmark(const Index& index, const Matrix& queries, Id k) {
     std::vector<std::vector<Hit>> exact;
     for (std::size_t i = 0; i < queries.size(); ++i)
@@ -97,12 +120,15 @@ int main(int argc, char** argv) try {
         for (std::size_t i = 0; i < queries.size(); ++i)
             for (auto hit : index.search(queries, i, k, p, argc == 7 ? &allowed : nullptr).hits)
                 std::cout << i << ',' << hit.second << ',' << hit.first << '\n';
+    } else if (cmd == "compare-pruning" && argc == 5) {
+        compare_pruning(Index::load(argv[2]), read_vectors(argv[3]), number(argv[4]));
     } else if (cmd == "bench" && argc == 5) {
         benchmark(Index::load(argv[2]), read_vectors(argv[3]), number(argv[4]));
     } else {
         std::cerr << "vectorlab build BASE GROUPS NEW_INDEX\n"
                      "vectorlab search INDEX QUERIES K PROBES [ALLOWED_IDS]  (0 = Flat)\n"
                      "vectorlab bench INDEX QUERIES K\n"
+                     "vectorlab compare-pruning INDEX QUERIES K\n"
                      "BASE and QUERIES: whitespace text or little-endian .fvecs\n";
         return cmd == "--help" ? 0 : 2;
     }

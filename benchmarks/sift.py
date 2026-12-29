@@ -7,7 +7,6 @@ import subprocess
 import tempfile
 from time import perf_counter_ns
 
-import faiss
 import h5py
 import numpy as np
 
@@ -49,14 +48,15 @@ def main():
     parser.add_argument('--queries', type=int, default=100)
     parser.add_argument('--offset', type=int, default=0, help='first test row, zero-based')
     parser.add_argument('--groups', type=int, default=32)
-    parser.add_argument('--hnsw', action='store_true', help='also build a Faiss HNSW graph (extra time and RAM)')
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument('--hnsw', action='store_true', help='also build a Faiss HNSW graph (extra time and RAM)')
+    modes.add_argument('--compare-pruning', action='store_true', help='paired Flat timings without Faiss')
     args = parser.parse_args()
     if not K <= args.rows <= 1000000 or not 1 <= args.groups <= args.rows:
         parser.error('rows 10..1000000, groups 1..rows')
     if args.offset < 0 or not 1 <= args.queries <= 10000 - args.offset:
         parser.error('select a nonempty query range within [0, 10000)')
     selected = slice(args.offset, args.offset + args.queries)
-    faiss.omp_set_num_threads(1)
     with h5py.File(args.corpus, 'r') as data:
         if (data.attrs['distance'] != 'euclidean' or data['train'].shape != (1000000, 128)
                 or data['test'].shape != (10000, 128)):
@@ -65,7 +65,7 @@ def main():
         queries = data['test'][selected]
         # The published neighbors are invalid when the base is truncated.
         published = data['distances'][selected, :K] if len(base) == 1000000 else None
-    print(f'rows={len(base)} queries={len(queries)} offset={args.offset} groups={args.groups} k={K} faiss={faiss.__version__}', flush=True)
+    print(f'rows={len(base)} queries={len(queries)} offset={args.offset} groups={args.groups} k={K}', flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         def run(*cmd):
             return subprocess.check_output([args.exe.resolve(), *map(str, cmd)], cwd=tmp, text=True)
@@ -73,6 +73,19 @@ def main():
         write_vectors(Path(tmp) / 'base.fvecs', base)
         write_vectors(Path(tmp) / 'q.fvecs', queries)
         print(run('build', 'base.fvecs', args.groups, 'idx'), end='')
+        if args.compare_pruning:
+            raw = run('compare-pruning', 'idx', 'q.fvecs', K)
+            print(raw, end='')
+            pairs = list(csv.DictReader(io.StringIO(raw)))
+            off, on = [np.median([float(r['mean_us']) for r in pairs if r['prune'] == mode])
+                       for mode in ('0', '1')]
+            print(f'Flat results identical; median_us off={off:.2f} on={on:.2f}')
+            if off > 0:
+                print(f'time reduction={(1 - on / off) * 100:.2f}%')
+            return
+        import faiss
+        faiss.omp_set_num_threads(1)
+        print(f'faiss={faiss.__version__}')
         raw = run('search', 'idx', 'q.fvecs', K, 0)
         rows = list(csv.DictReader(io.StringIO(raw)))
         if len(rows) != len(queries) * K:
