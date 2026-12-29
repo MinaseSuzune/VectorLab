@@ -2,9 +2,9 @@
 
 一个 C++17 向量检索实验：同一批向量，精确全扫与 IVF 分组检索各要看多少候选？少搜几组时，真正的近邻在哪一步被漏掉？
 
-**[下载单文件交互演示](https://github.com/MinaseSuzune/VectorLab/raw/refs/heads/main/VectorLab.html)** · [检索实现](src/index.cpp) · [命令行测试](tests/cli.py) · [评测脚本](benchmarks/)
+**[在线演示](https://minasesuzune.github.io/VectorLab/)** · [下载离线版](https://github.com/MinaseSuzune/VectorLab/raw/refs/heads/main/VectorLab.html) · [检索实现](src/index.cpp) · [命令行测试](tests/cli.py) · [评测脚本](benchmarks/)
 
-保存 `VectorLab.html` 后用浏览器打开，无需安装依赖。默认样本只查最近的 4 组时，192 个候选中找回 9 个真实近邻；把滑块调到 8 组，候选增至 461 个，漏掉的 #1376 回到前十。它所在组的中心排第 8，**中心离得远，不代表组内每个点都远**。也可以自己写一个数字，观察检索结果如何变化。
+打开演示，图中每个点代表一张手写数字图片。默认只查前 4 组时，192 个候选中找回 9 个真实近邻。橙色的 #1376 在全库排第 5，但它所在组的中心排第 8。点击「改查 8 组」，候选增至 461 个，#1376 回到前十。也可以清空画板，自己写一个数字再试。
 
 预置样本的常用档位回放 C++ 结果；手绘输入及其他档位在浏览器计算。页面同时计算精确答案，刷新速度不是 C++ 查询耗时。
 
