@@ -38,6 +38,8 @@ Matrix read_fvecs(const std::string& path) {
         if (!in.read(reinterpret_cast<char*>(m.data.data() + i * m.dim), m.dim * sizeof(float)))
             throw std::runtime_error("truncated fvecs row");
     }
+    if (!std::all_of(m.data.begin(), m.data.end(), [](float x){ return std::isfinite(x); }))
+        throw std::runtime_error("non-finite fvecs data in " + path);
     return m;
 }
 }
@@ -101,7 +103,8 @@ void Index::save(const std::string& path) const {
     };
     const Id header[] = {magic, dim(), static_cast<Id>(size()), groups()};
     put(header, 4);
-    put(base.data.data(), base.data.size());
+    if (positions.empty()) put(base.data.data(), base.data.size());
+    else for (Id id = 0; id < size(); ++id) put(point(id), dim());
     put(centers.data.data(), centers.data.size());
     std::vector<Id> labels(size());
     for (Id c = 0; c < groups(); ++c)

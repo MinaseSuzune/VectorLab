@@ -83,6 +83,12 @@ def verify_all(exe):
                     # Multiples of 1/8 give exactly representable squared distances.
                     if actual != expected:
                         raise AssertionError(f'dim={dim} m={m} k={k} probes={probes}: results differ')
+                    if probes == 3 and m in (2, 113):
+                        packed = subprocess.check_output([exe, 'search', index, 'queries', str(k), str(probes),
+                                                          'allow', '--packed', '--threads', '3'],
+                                                         cwd=root, text=True, timeout=10)
+                        if packed != out:
+                            raise AssertionError(f'dim={dim} m={m} k={k}: packed batch differs')
                     checked += len(queries)
                     hits += len(actual)
     print(f'checked_queries={checked} checked_results={hits} empty_results={empty}')

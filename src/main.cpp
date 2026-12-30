@@ -1,12 +1,14 @@
-#include "index.hpp"
+#include "batch.hpp"
 #include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <numeric>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
 namespace {
@@ -20,27 +22,60 @@ Id number(std::string_view s) {
     return value;
 }
 
-void compare_pruning(const Index& index, const Matrix& queries, Id k) {
+void compare_pruning(const Index& index, const Matrix& queries, Id k, bool sweep) {
+    constexpr Pruning blocks[] = {{0}, {1}, {2}, {4}, {8}, {16}, {32}, {64}};
+    constexpr Pruning paired[] = {{16, false}, {16, true}};
+    const auto* modes = sweep ? blocks : paired;
+    const auto count = sweep ? std::size(blocks) : std::size(paired);
+    Work work[std::size(blocks)];
     std::vector<std::vector<Hit>> exact;
+    exact.reserve(queries.size());
     for (std::size_t i = 0; i < queries.size(); ++i) {
-        exact.push_back(index.search(queries, i, k, 0, nullptr, false).hits);
-        if (index.search(queries, i, k, 0).hits != exact.back())
-            throw std::logic_error("pruning changed Flat results");
+        for (std::size_t m = 0; m < count; ++m) {
+            auto mode = modes[m];
+            if (sweep) mode.work = &work[m];
+            auto result = index.search(queries, i, k, 0, nullptr, mode);
+            if (!m) exact.push_back(std::move(result.hits));
+            else if (result.hits != exact.back())
+                throw std::logic_error("pruning changed Flat results at query " + std::to_string(i));
+        }
     }
-    std::cout << "round,prune,queries,mean_us\n" << std::setprecision(12);
+    std::cout << (sweep ? "round,block,queries,mean_us,mean_dims,mean_checks\n" : "round,prune,queries,mean_us\n")
+              << std::setprecision(12);
+    const double candidates = double(index.size()) * queries.size();
     for (int pass = 0; pass < 5; ++pass) {
-        for (bool prune : {pass % 2 != 0, pass % 2 == 0}) {
+        for (std::size_t slot = 0; slot < count; ++slot) {
+            // Rotate by an odd stride to spread early/late positions across rounds.
+            const auto m = (slot + 3 * pass) % count;
+            const auto mode = modes[m];
             Clock::duration total{};
             for (std::size_t i = 0; i < queries.size(); ++i) {
                 const auto start = Clock::now();
-                const auto result = index.search(queries, i, k, 0, nullptr, prune);
+                const auto result = index.search(queries, i, k, 0, nullptr, mode);
                 total += Clock::now() - start;
                 if (result.hits != exact[i]) throw std::logic_error("inconsistent Flat results");
             }
-            std::cout << pass + 1 << ',' << prune << ',' << queries.size() << ','
-                      << std::chrono::duration<double, std::micro>(total).count() / queries.size() << '\n';
+            std::cout << pass + 1 << ',' << (sweep ? mode.block : Id(mode.enabled)) << ',' << queries.size() << ','
+                      << std::chrono::duration<double, std::micro>(total).count() / queries.size();
+            if (sweep) std::cout << ',' << work[m].dimensions / candidates << ',' << work[m].checks / candidates;
+            std::cout << '\n';
         }
     }
+}
+
+// Both searches return unique hits sorted by (squared distance, original ID).
+std::size_t count_hits(const std::vector<Hit>& exact, const std::vector<Hit>& found) {
+    auto target = exact.begin();
+    std::size_t matches = 0;
+    for (const auto& hit : found) {
+        while (target != exact.end() && *target < hit) ++target;
+        if (target == exact.end()) break;
+        if (*target == hit) {
+            ++matches;
+            ++target;
+        }
+    }
+    return matches;
 }
 
 void benchmark(const Index& index, const Matrix& queries, Id k) {
@@ -64,9 +99,7 @@ void benchmark(const Index& index, const Matrix& queries, Id k) {
                 if (pass != 0) continue;
                 if (p == index.groups() && r.hits != exact[i]) throw std::logic_error("full probe differs from Flat");
                 candidates += r.scanned;
-                const auto hits = static_cast<std::size_t>(std::count_if(r.hits.begin(), r.hits.end(), [&](Hit hit) {
-                    return std::binary_search(exact[i].begin(), exact[i].end(), hit);
-                }));
+                const auto hits = count_hits(exact[i], r.hits);
                 matches += hits;
                 perfect += hits == k;
                 if (hits < worst_hits) {
@@ -99,13 +132,27 @@ int main(int argc, char** argv) try {
         index.save(argv[4]);
         std::cout << "rows=" << index.size() << " dim=" << index.dim() << " groups=" << index.groups()
                   << " train_and_assign_ms=" << ms << '\n';
-    } else if (cmd == "search" && (argc == 6 || argc == 7)) {
+    } else if (cmd == "search" && argc >= 6) {
+        const auto k = number(argv[4]), p = number(argv[5]);
+        const char* filter = nullptr;
+        Id threads = 1;
+        bool packed = false, threads_set = false;
+        for (int arg = 6; arg < argc; ++arg) {
+            const std::string_view opt = argv[arg];
+            if (opt == "--threads" && !threads_set && arg + 1 < argc) {
+                threads = number(argv[++arg]);
+                threads_set = true;
+            } else if (opt == "--packed" && !packed && p) {
+                packed = true;
+            } else if (!filter && opt.substr(0, 2) != "--") {
+                filter = argv[arg];
+            } else throw std::invalid_argument("expected [ALLOWED_IDS] [--threads N] [--packed (IVF only)]");
+        }
         auto index = Index::load(argv[2]);
-        auto queries = read_vectors(argv[3]);
-        auto k = number(argv[4]), p = number(argv[5]);
+        const auto queries = read_vectors(argv[3]);
         std::vector<bool> allowed;
-        if (argc == 7) {
-            std::ifstream ids(argv[6]);
+        if (filter) {
+            std::ifstream ids(filter);
             if (!ids) throw std::runtime_error("cannot open allowed IDs");
             allowed.resize(index.size());
             std::string token;
@@ -116,19 +163,21 @@ int main(int argc, char** argv) try {
             }
             if (ids.bad() || !ids.eof()) throw std::runtime_error("cannot read allowed IDs");
         }
-        std::cout << "query,id,squared_distance\n" << std::setprecision(17);
-        for (std::size_t i = 0; i < queries.size(); ++i)
-            for (auto hit : index.search(queries, i, k, p, argc == 7 ? &allowed : nullptr).hits)
-                std::cout << i << ',' << hit.second << ',' << hit.first << '\n';
-    } else if (cmd == "compare-pruning" && argc == 5) {
-        compare_pruning(Index::load(argv[2]), read_vectors(argv[3]), number(argv[4]));
+        if (packed) index = index.packed_copy();
+        print_search(index, queries, k, p, filter ? &allowed : nullptr, threads);
+    } else if (cmd == "bench-batch" && argc == 7) {
+        benchmark_batch(Index::load(argv[2]), read_vectors(argv[3]), number(argv[4]), number(argv[5]), number(argv[6]));
+    } else if ((cmd == "compare-pruning" || cmd == "sweep-blocks") && argc == 5) {
+        compare_pruning(Index::load(argv[2]), read_vectors(argv[3]), number(argv[4]), cmd == "sweep-blocks");
     } else if (cmd == "bench" && argc == 5) {
         benchmark(Index::load(argv[2]), read_vectors(argv[3]), number(argv[4]));
     } else {
         std::cerr << "vectorlab build BASE GROUPS NEW_INDEX\n"
-                     "vectorlab search INDEX QUERIES K PROBES [ALLOWED_IDS]  (0 = Flat)\n"
+                     "vectorlab search INDEX QUERIES K PROBES [ALLOWED_IDS] [--threads N] [--packed (IVF only)]  (0 = Flat)\n"
+                     "vectorlab bench-batch INDEX QUERIES K PROBES THREADS\n"
                      "vectorlab bench INDEX QUERIES K\n"
                      "vectorlab compare-pruning INDEX QUERIES K\n"
+                     "vectorlab sweep-blocks INDEX QUERIES K\n"
                      "BASE and QUERIES: whitespace text or little-endian .fvecs\n";
         return cmd == "--help" ? 0 : 2;
     }
