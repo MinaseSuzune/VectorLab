@@ -2,26 +2,36 @@
 
 [![CI](https://github.com/MinaseSuzune/VectorLab/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MinaseSuzune/VectorLab/actions/workflows/ci.yml) · [MIT License](LICENSE)
 
-用 C++17 写的向量检索工具，支持精确检索（Flat）和基于倒排索引的近似检索（IVF）。两种方法共用一份索引，可以直接比较同一条查询的搜索范围、耗时和召回率。
+**[在线演示](https://minasesuzune.github.io/VectorLab/)** · [下载离线版](https://github.com/MinaseSuzune/VectorLab/raw/refs/heads/main/VectorLab.html) · [快速开始](#快速开始) · [检索源码](src/index.cpp) · [性能测试](#性能测试)
 
-[在线演示](https://minasesuzune.github.io/VectorLab/) · [下载离线版](https://github.com/MinaseSuzune/VectorLab/raw/refs/heads/main/VectorLab.html) · [检索源码](src/index.cpp)
+VectorLab 是一个 C++17 向量检索工具。用同一份索引跑全库扫描（Flat）和分组检索（IVF），一条 `bench` 命令就能看到每档搜索范围的候选数、Recall@K、P95 延迟，以及**漏掉近邻最多的那条查询**。
 
-演示里有 1,600 张手写数字图片。可以在画板上写一个数字，看看两种方法各自找出的 10 张图片有什么不同。
+## 演示
 
-默认样例里，橙色的 **#1376** 按距离排第 5，它所在的组却排第 8。IVF 按组中心到查询的距离选组，先查 4 组时，192 张候选图片里只有 9 张属于全库前十。改查 8 组后，候选增加到 461 张，刚好找回漏掉的那一张。
+交互页面内置 1,600 张手写数字图片，可以在画板上写一个数字，直接对比 Flat 与 IVF 各自找出的 Top-10 结果。
 
-预置样例在常用档位下显示 C++ 的检索结果。手写输入和其他档位由浏览器本地计算，页面刷新时间不用于性能评测。
+默认样本里，橙色的 **#1376** 是全库第 5 名，它所在的组按中心距离却排第 8。只查前 4 组时，192 张候选图片里有 9 张来自全库前十。点 **「查到第 8 组」**，候选增至 461 张，#1376 回到第 5 名。再点「回到 4 组」，切换到「分组结果」，就能看到替它补位的 **#1340**。
+
+把视角换到全部 197 个样本，查 4 组的平均召回率已经有 **97.72%**，但样本 #130 只找回了 **3/10**。点击「看最容易漏的样本」即可复现。
+
+| 搜索范围 | 平均候选数 | Recall@10 | 找齐前十的查询 | 最少找回 |
+|---|---:|---:|---:|---:|
+| 4 组 | 214.86 | 97.72% | 169 / 197 | 3 / 10 |
+| 8 组 | 412.55 | 99.85% | 194 / 197 | 9 / 10 |
+| 全库 | 1,600 | 100% | 197 / 197 | 10 / 10 |
+
+[演示页面](demo/explore.html)的常用档位回放 [C++ 导出的结果](demo/export.py)。手写输入和其余档位在浏览器本地计算。下载单个 HTML 文件即可离线使用。
 
 ## 快速开始
 
-需要 CMake 3.18 以上版本和支持 C++17 的编译器。默认构建包含测试，需要 Python 3.9 或更高版本；只编译命令行工具可加 `-DBUILD_TESTING=OFF`。
+检索核心只依赖 C++17 标准库。构建需要 CMake 3.18+，默认启用的测试还需要 Python 3.9+。只编译命令行工具时，在第一条命令末尾加 `-DBUILD_TESTING=OFF`。
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
 ```
 
-输入文件每行一个向量，分量用空格分隔，行号从 0 开始作为 ID。下面的例子将三个二维向量分成两组，查询离 `(1, 0)` 最近的两个点。
+在仓库根目录运行下面的例子（POSIX shell）。将三个二维点分成两组，查询离 `(1, 0)` 最近的两个点。Windows 多配置构建请将程序路径换成 `build/Release/vectorlab.exe`。
 
 ```sh
 printf '0 0\n1 1\n4 4\n' > base.txt
@@ -32,11 +42,18 @@ printf '1 0\n' > query.txt
 ./build/vectorlab bench example.vlb query.txt 2
 ```
 
-两条 `search` 命令只差最后一个参数：`0` 扫描全库，`1` 只搜索最近的一组。全扫会依次返回 ID 0 和 1，两者的平方距离都是 1，同距时 ID 小的排在前面。只查一组时，如果组内不足两个点，就只返回实际找到的结果。`bench` 会列出不同探查组数下的平均候选数、召回率和耗时。
+`search` 末尾的 `2 0` 表示取前两名、搜索全库；改成 `2 1` 就只查最近的一组。全扫返回 ID `0` 和 `1`，平方距离均为 `1`，同距时 ID 小的在前。`bench` 自动比较全扫和不同探查组数下的结果。
 
-以上命令使用 POSIX shell。Windows 多配置构建的可执行文件通常在 `build/Release/vectorlab.exe`。索引先写入暂存目录，完成后再发布到目标路径；重复建库需换一个文件名，已有索引不会被覆盖。当前不支持增量更新。
+<details>
+<summary>自己的数据、ID 过滤与批量查询</summary>
 
-一次查多行时，`search` 可加 `--threads N`，把不同查询分给不同线程，输出仍按查询行号排列。只查部分组时可以试 `--packed`，将同组向量放到连续内存里。两个选项都不改索引文件，也能与 ID 过滤一起用。默认单线程、原始布局。
+输入支持小端 `.fvecs` 或空白分隔的文本，每行一个向量，行号从 0 开始作为 ID。`build` 用 K-Means 训练分组，先把索引写入暂存目录，再发布到新路径。数据变更后用新文件名重新建库。
+
+```text
+vectorlab search INDEX QUERIES K PROBES [ALLOWED_IDS] [--threads N] [--packed]
+```
+
+`ALLOWED_IDS` 是用空白分隔的 ID 文件。检索时先过滤，再维护 Top-K；符合条件的候选不足 K 条时，返回实际找到的条目。
 
 ```sh
 printf '0 0\n1 0\n0 2\n2 2\n' > batch.txt
@@ -44,126 +61,55 @@ printf '0 0\n1 0\n0 2\n2 2\n' > batch.txt
 ./build/vectorlab bench-batch example.vlb batch.txt 2 1 2
 ```
 
-`bench-batch` 最后三项是 K、探查组数、线程数。它用同一个索引对比单线程与多线程；IVF 还比较两种内存布局。每轮都检查扫描数量和完整结果，和原布局单线程不一致就报错。小例子只用来检查功能，耗时见下方实测。
-
-<details>
-<summary>在 Linux 上跟一次查询</summary>
-
-沿用上面的示例文件。用调试版在查询入口停下，核对 K 和探查组数，再从调用栈回到命令行参数解析处。
-
-```sh
-g++ -g -O0 -std=c++17 -pthread src/*.cpp -o vectorlab-debug
-gdb -nx -batch -ex 'break vl::Index::search' -ex run -ex 'print k' -ex 'print probes' -ex 'bt 3' -ex continue --args ./vectorlab-debug search example.vlb query.txt 2 1
-```
-
-有 Valgrind 时可对同一批查询分别执行 `valgrind --tool=cachegrind --cache-sim=yes ./vectorlab-debug search example.vlb batch.txt 2 1` 和末尾加 `--packed` 的版本。统计覆盖整个进程，包括载入和重排。模拟的缓存事件用于分析访存，不是硬件计数；下面的时间均由 Release 版本单独测量。
-
-</details>
-
-## 检索原理
-
-建库时，K-Means 将向量分组，每组保存一份向量 ID 列表。Flat 直接遍历全库，IVF 只遍历选中组的列表。两者都支持按 ID 过滤，并用最大堆保留距离最近的 K 个结果。
-
-堆满后，堆顶就是当前第 K 名的平方距离。计算下一个向量的距离时，每累加 16 维就与堆顶比较一次。由于各维的贡献非负，部分和一旦超过堆顶，就可以跳过剩下的维度。相等时仍要继续算，因为最终距离可能相同，而新向量的 ID 更小。
-
-这两处优化对结果的影响不同：提前结束距离计算不会改变排序，少查几组则可能漏掉近邻。[SIFT1M 的一组实验](benchmarks/coverage.py)中，索引共 32 组，每次查 16 组。对照 1 万条查询的 Top-10 标准答案，10 万个目标中有 99,999 个进入候选集，唯一漏掉的那个恰好在中心排名第 17 的组里。
-
-## 测试
-
-```sh
-ctest --test-dir build -C Release -V
-```
-
-[命令行测试](tests/cli.py)覆盖建库、检索、过滤和损坏输入等情况。[对照测试](tests/candidates.py)读取 C++ 写出的聚类中心和分组标签，在 Python 中独立选组、全排序，再按分组和 ID 过滤，逐项核对返回顺序、ID 和平方距离。两边共用聚类结果，因此这项测试只检查检索过程。
-
-<details>
-<summary>2,240 次查询对照的组成</summary>
-
-固定随机种子 271227，在 14 种维数下各生成 10 条查询。每条查询分别测试 4 种 ID 过滤与 K 的组合，以及 4 种搜索范围（全扫、1 组、3 组、7 组）。本机共核对 10,479 个返回项，另有 183 次查询返回空集。不同 C++ 标准库的洗牌实现可能影响分组和返回项数。
+`--threads N` 按查询行并行计算，输出保留原行序。`--packed` 将 IVF 同组向量放到连续内存里，原 ID 和磁盘索引保持不变。`bench-batch` 最后三项依次为 K、探查组数和线程数。
 
 </details>
 
 ## 性能测试
 
-### 批量查询：重排一次值不值？
+以下实验使用 [ANN-Benchmarks SIFT](https://ann-benchmarks.com/sift-128-euclidean.hdf5) 的 128 维向量，取 Top-10。复现时将数据文件放到仓库根目录，安装 `numpy`、`h5py`。计时环境为 Ryzen 7 5800H、Windows 11、Zig C++ / Clang 18.1.6、CMake Release。
 
-IVF 先选组，再按每组的 ID 逐个取向量。原始行号可能隔得很远。`--packed` 只改变这些向量在内存中的位置，不改访问顺序、ID、中心或候选集。各线程共用只读索引，每个查询维护自己的堆，按行号写入各自的结果槽。
+### IVF 候选覆盖
 
-SIFT 前 10 万条，128 维，32 组查 4 组，Top-10。表中是 **64 条查询整批完成的毫秒数**，不是一次查询的延迟。Windows 11，Ryzen 7 5800H，Release 构建。
+在 SIFT1M 的 32 组索引上，查前 16 组已经覆盖了 1 万条查询中 **99,999 / 100,000** 个标准近邻。唯一漏掉的近邻属于查询 `#3328`，所在组的中心排第 17。
 
-| 测试集行号 | 原布局 1 线程 | 原布局 4 线程 | 连续布局 1 线程 | 连续布局 4 线程 | 另付一次重排 |
-|---|---:|---:|---:|---:|---:|
-| 8000–8063 | 113.378 | 29.406 | 60.572 | 16.691 | 18.969 |
-| 9100–9163 | 148.814 | 44.100 | 72.070 | 20.768 | 34.027 |
-
-只查第一批，4 线程先重排再查要 35.660 ms，反而不如原布局的 29.406 ms。复用同一份重排结果才有机会收回成本。换成 1 万条库、128 条查询（8000–8127），4 线程原布局 5.160 ms，连续布局 5.251 ms，连查询本身也没更快。程序因此不自动重排。这些计时不等于硬件缓存未命中计数。
+如果把所有查询统一调到 17 组，为找回这一个近邻，候选总数会增加 **255,199,530**。两档的候选覆盖率按百分比保留两位小数，显示的都是 100.00%。
 
 <details>
-<summary>复现批量测试与读数边界</summary>
+<summary>复现 SIFT1M 候选覆盖统计</summary>
 
-以下 SIFT 命令使用 [ANN-Benchmarks 数据](https://ann-benchmarks.com/sift-128-euclidean.hdf5)，安装 `numpy h5py` 即可。`--batch 4 4` 表示查 4 组、最多 4 线程，查 0 组表示 Flat。
-
-```sh
-python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 100000 --queries 64 --offset 8000 --batch 4 4
-python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 100000 --queries 64 --offset 9100 --batch 4 4
-python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 10000 --queries 128 --offset 8000 --batch 4 4
-```
-
-每个组合预热一批，轮换顺序测 5 轮取中位数。计时包括建线程、计算、收齐结果；读盘、重排、校验与打印不计入。`pack_ms` 每次实验只测一次，表中每轮复用同一值。`qps` 是整批条数除以墙钟时间，不是在线服务的并发压测。线程数受查询数和系统报告的硬件线程数限制。
-
-构造连续布局时会暂时同时持有新旧索引。重排后额外保留每条向量的原 ID 到物理位置映射（4 字节/条）。`search` 按窗口有序输出，多线程结果缓冲按约 16 MiB 估算，至少存一条查询；`bench-batch` 要同时保存整批参考结果和待验结果，空间随查询数 × K 增长。
-
-</details>
-
-### 和 Faiss 搜同一批候选
-
-SIFT 前 1 万条，查询 8000–8127，K=10。固定单线程、一次一条查询。把 VectorLab 的中心和每条向量的组号交给 Faiss `IndexIVFFlat`，而非让两个库分别训练。每档核对选中的组、返回距离及 ID 归属。召回率统一对照 VectorLab Flat 的 ID 集；距离并列导致的 ID 集差异单独计数。
-
-| 方法 | 平均候选 | Recall@10 | VectorLab 均值 µs | Faiss 1.13.2 均值 µs |
-|---|---:|---:|---:|---:|
-| Flat | 10,000 | 100% | 688.08 | 107.06 |
-| IVF 查 4 组 | 1,361.36 | 94.14% | 136.73 | 22.32 |
-| IVF 查 8 组 | 2,705.46 | 99.84% | 256.32 | 34.36 |
-
-这批数据里，Faiss 全扫也快于 VectorLab 查 4 组。减少候选不能保证胜过另一种实现。两边都预热后测 5 轮，包含 IVF 选组，不含建库。VectorLab 使用 C++ 内部计时和 double 累加，Faiss 用 float32 并计入 Python 单次调用开销；不能从这张表推断某条 CPU 指令的贡献。
-
-```sh
-python -m pip install numpy h5py faiss-cpu==1.13.2
-python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 10000 --offset 8000 --queries 128 --groups 32
-```
-
-### 单线程全扫：距离剪枝
-
-在 1 万条 128 维 SIFT 向量上，用 512 条查询做单线程 Flat Top-10 检索。开启距离剪枝后，单次查询的平均耗时从 **1,201.91 μs 降至 695.92 μs**（5 轮取中位数，降低 42.10%），返回的 ID、顺序和距离完全一致。
-
-剪枝的收益取决于能多早排除候选。如果多数向量都要算到最后几维，额外的比较反而可能拖慢查询。
-
-<details>
-<summary>复现命令、测试环境和各轮耗时</summary>
-
-下载 [ANN-Benchmarks SIFT](https://ann-benchmarks.com/sift-128-euclidean.hdf5) 到仓库根目录，使用 Release 构建。此模式不需要 Faiss。
+[coverage.py](benchmarks/coverage.py) 读取 C++ 训练的中心和组号，逐项核对标准近邻进入候选集所需的最小探查组数。脚本还会抽取查询调用 C++ 检索，核对实际返回的 ID，本次抽查了 22 条，含 `#3328`。
 
 ```sh
 python -m pip install numpy h5py
+python benchmarks/coverage.py ./build/vectorlab sift-128-euclidean.hdf5
+```
+
+</details>
+
+### Flat 距离剪枝
+
+在 1 万条 SIFT 向量、512 条查询的单线程测试中，开启剪枝后平均查询耗时从 **1,201.91 µs 降至 695.92 µs，降低 42.10%**。两种模式返回的 ID、顺序和平方距离逐项一致。
+
+[检索内核](src/index.cpp) 用最大堆维护 Top-K。堆满后，每累加 16 维就将平方距离的部分和与堆顶比较。各维贡献非负，部分和一旦超过堆顶就可以提前结束；相等时继续计算，给同距但 ID 更小的候选保留机会。
+
+<details>
+<summary>剪枝开关、五轮数据与分块间隔</summary>
+
+取前 10,000 条库向量和测试集第 3000–3511 行（从 0 起）。两种模式保留相同的 16 维分块循环，关闭剪枝时将阈值设为无穷大。预热后交替执行，取 5 轮平均查询耗时的中位数。计时只覆盖检索，结果在计时后核对。编译选项：`-O3 -DNDEBUG -Wall -Wextra -Wpedantic`。
+
+```sh
 python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --compare-pruning --rows 10000 --offset 3000 --queries 512
 ```
 
-取训练集前 10,000 行和测试集第 3000–3511 行（从 0 起）。关闭剪枝时仍按 16 维分块，只把阈值设为无穷大。两种模式在同一索引上预热，每轮交换执行顺序。只计搜索耗时，结果核对、建库和文件读写均不计入。
-
-本机：AMD Ryzen 7 5800H，Windows 11 build 26200，Zig C++ / Clang 18.1.6，CMake Release + Ninja，`-O3 -DNDEBUG -Wall -Wextra -Wpedantic`。下表是各轮每条查询的平均耗时（μs）。
+每轮平均查询耗时（µs）：
 
 | 剪枝 | 第 1 轮 | 第 2 轮 | 第 3 轮 | 第 4 轮 | 第 5 轮 | 中位数 |
 |---|---:|---:|---:|---:|---:|---:|
 | 关 | 1195.43 | 1202.69 | 1201.91 | 1205.43 | 1198.51 | 1201.91 |
 | 开 | 695.92 | 698.23 | 689.80 | 698.97 | 691.13 | 695.92 |
 
-将 `--queries` 改为 24 可复测较小的样本范围，本机结果为 1,192.50 → 683.01 μs。
-
-</details>
-
-### 每一维都检查，会更快吗？
-
-在同一批 SIFT 查询里，逐维检查确实最早停下：平均只算 51.34 维。每 32 维检查要算到 67.93 维，却把平均检查次数从 51.34 次降到 2.12 次。后者在两批查询里的耗时中位数都最低。看单轮结果，32 维也并非每轮都快。
+`sweep-blocks` 另以无阈值判断的普通循环为基线，对比 1 到 64 维的检查间隔。先统计计算量，再关闭计数器轮换各档计时。表中工作量取第一批，耗时为各批 5 轮的中位数。
 
 | 检查间隔 | 每个候选平均计算维数 | 每个候选平均检查次数 | 512 条查询 µs/条 | 另 128 条查询 µs/条 |
 |---:|---:|---:|---:|---:|
@@ -176,26 +122,96 @@ python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --compare-pr
 | 32 | 67.93 | 2.12 | 703.97 | 739.42 |
 | 64 | 79.03 | 1.23 | 785.32 | 794.61 |
 
-为什么仍默认 16？分块超过向量长度时，一次检查都做不了。把第二批查询和库都截到前 24 维做反例，16 维一组平均算了 16.52 维，耗时 156.67 µs；32 维一组算满 24 维，耗时 201.76 µs。截断改变了检索任务，只在同一维度内比较。这里测的是 Flat，不能据此给 IVF 或其他 CPU 选出通用最优值。
-
-<details>
-<summary>复现分块实验与读数说明</summary>
-
-沿用上面的 Release 环境、前 1 万条库向量和 Top-10，查询分别取测试集的 3000–3511、8000–8127 行（从 0 开始）。无需 Faiss。
+逐维检查最早停下，每 32 维检查一次则在两批查询中都最快。短向量的选择不同：把第二批查询和库都截到 24 维时，32 维分块会直接算完，耗时 201.76 µs；16 维分块还有一次早停机会，耗时 156.67 µs。默认间隔取 16 维。
 
 ```sh
 python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --sweep-blocks --rows 10000 --offset 3000 --queries 512
 python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --sweep-blocks --rows 10000 --offset 8000 --queries 128
 ```
 
-已有本地索引可直接运行 `./build/vectorlab sweep-blocks example.vlb query.txt 2`。先用不检查的全扫生成标准答案，再逐档核对 ID、顺序与平方距离。首遍统计实际参与累加的维数和到达完整分块末尾的次数，均除以总候选数，表中取第一批；这些是算法计数，不是 CPU 指令数。末尾不足一块的部分直接算完。计时关闭计数，每轮轮换起始档，逐条结果在计时区间外再次核对，取 5 轮平均查询耗时的中位数。
+</details>
 
-这里 `block=0` 是没有阈值判断的普通循环。上面的 `--compare-pruning` 则固定 16 维分块、只切换阈值，重跑得到 1,248.54 → 724.95 µs（下降 41.94%）。不同轮次和不同基线的数据不要交叉计算降幅。
+### 批量查询与内存布局
+
+[批量检索](src/batch.cpp) 按查询分工，线程共享只读索引，每条查询单独维护一个堆。`--packed` 把同组向量按访问顺序排在一起，减少按原始 ID 跳转取数。
+
+SIFT 前 10 万条向量，32 组查 4 组。下表是 **64 条查询的整批耗时**（ms），重排耗时单列。
+
+| 测试集行号 | 原布局 1 线程 | 原布局 4 线程 | 连续布局 1 线程 | 连续布局 4 线程 | 另付一次重排 |
+|---|---:|---:|---:|---:|---:|
+| 8000–8063 | 113.378 | 29.406 | 60.572 | 16.691 | 18.969 |
+| 9100–9163 | 148.814 | 44.100 | 72.070 | 20.768 | 34.027 |
+
+以第一批为例，4 线程下连续布局每批节省 **12.715 ms**，重排一次花 **18.969 ms**。只跑这一批，原布局更快；若后续批次成本相近，复用同一份内存索引跑到第二批就能收回重排成本。
+
+<details>
+<summary>复现批量测试和小库对照</summary>
+
+```sh
+python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 100000 --queries 64 --offset 8000 --batch 4 4
+python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 100000 --queries 64 --offset 9100 --batch 4 4
+python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 10000 --queries 128 --offset 8000 --batch 4 4
+```
+
+`--batch 4 4` 表示查 4 组、最多 4 线程。各组合预热一批，轮换顺序测 5 轮取中位数，计时包括启动线程、检索和收齐结果。重排单独测一次。每轮都以单线程原布局为基准核对扫描量和完整结果。
+
+库缩到 1 万条、查询改为 128 条时，4 线程原布局和连续布局分别耗时 5.160 和 5.251 ms。因此命令行默认使用原布局，按需开启重排。重排期间新旧索引同时在内存中，重排后额外保留每条 4 字节的 ID 映射。单独启动一次 `search` 会重新载入索引。
 
 </details>
 
-## 数据来源
+### Faiss 对照
 
-演示使用 E. Alpaydin 和 C. Kaynak 的 [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49)（UCI，1998，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），移除标签并重新划分查询与向量库。SIFT 数据不随仓库分发。
+[评测脚本](benchmarks/sift.py) 将 VectorLab 训练的中心和每条向量的组号直接交给 Faiss `IndexIVFFlat`。两边搜索同一批候选，逐档核对选组、返回距离和 ID 归属，单独统计等距造成的 ID 差异。
 
-项目代码采用 [MIT 许可](LICENSE)。手写数字数据仍按上面的 CC BY 4.0 许可使用。
+<details>
+<summary>VectorLab 与 Faiss 1.13.2 的召回率和查询耗时</summary>
+
+SIFT 前 1 万条，查询 8000–8127，32 组。两边都用单线程逐条检索，预热后测 5 轮，计入 IVF 选组。召回率以 VectorLab Flat 的 ID 集为准。VectorLab 使用 C++ 内部计时、`double` 累加；Faiss 使用 `float32`，计时包含 Python 单次调用。
+
+| 方法 | 平均候选 | Recall@10 | VectorLab 均值 µs | Faiss 1.13.2 均值 µs |
+|---|---:|---:|---:|---:|
+| Flat | 10,000 | 100% | 688.08 | 107.06 |
+| IVF 查 4 组 | 1,361.36 | 94.14% | 136.73 | 22.32 |
+| IVF 查 8 组 | 2,705.46 | 99.84% | 256.32 | 34.36 |
+
+```sh
+python -m pip install numpy h5py faiss-cpu==1.13.2
+python benchmarks/sift.py ./build/vectorlab sift-128-euclidean.hdf5 --rows 10000 --offset 8000 --queries 128 --groups 32
+```
+
+</details>
+
+## 测试
+
+```sh
+ctest --test-dir build -C Release -V
+```
+
+[命令行测试](tests/cli.py)覆盖建库、过滤、并行保序、等距和损坏输入。[Python 对照测试](tests/candidates.py) 读取同一份索引的中心和分组标签，独立选组、全排序、过滤，逐项核对 C++ 返回的 ID、顺序和平方距离。
+
+**2,240 次查询对照**覆盖 14 种维数、每维 10 条查询、4 种过滤与 K 的组合、4 个探查档位。本机共核对 10,479 个返回项，另有 183 次查询返回空集。
+
+<details>
+<summary>在 Linux 上用 GDB 和 Cachegrind 跟踪查询</summary>
+
+沿用快速开始和批量查询的示例文件，在检索入口查看参数与调用栈：
+
+```sh
+g++ -g -O0 -std=c++17 -pthread src/*.cpp -o vectorlab-debug
+gdb -nx -batch -ex 'break vl::Index::search' -ex run -ex 'print k' -ex 'print probes' -ex 'bt 3' -ex continue --args ./vectorlab-debug search example.vlb query.txt 2 1
+```
+
+对照两种布局的缓存模拟结果，统计范围包括载入和重排在内的整个进程：
+
+```sh
+valgrind --tool=cachegrind --cache-sim=yes ./vectorlab-debug search example.vlb batch.txt 2 1
+valgrind --tool=cachegrind --cache-sim=yes ./vectorlab-debug search example.vlb batch.txt 2 1 --packed
+```
+
+</details>
+
+## 数据与许可
+
+交互演示采用 E. Alpaydin 与 C. Kaynak 的 [Optical Recognition of Handwritten Digits](https://doi.org/10.24432/C50P49)（UCI，1998，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)），移除标签并重新划分了查询集与向量库。SIFT 数据不随仓库分发。
+
+本项目源代码以 [MIT License](LICENSE) 开源；附带的手写数字数据沿用上述 CC BY 4.0 许可。
